@@ -4,125 +4,182 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>HCP Interview Transcriber</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎙️</text></svg>" />
-<style>
-  :root {
-    --bg: #f6f7f9; --card: #fff; --ink: #1b1f24; --muted: #5f6b7a; --line: #e2e6eb;
-    --accent: #1f3864; --accent-2: #2f5597; --ok: #1e7f4f; --warn: #9a6700; --err: #b42318;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: var(--ink); }
-  header { background: var(--accent); color: #fff; padding: 22px 0; }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
-  header h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
-  header p { margin: 4px 0 0; opacity: .85; font-size: 14px; }
-  main { padding: 24px 0 60px; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
-  .card h2 { margin: 0 0 12px; font-size: 15px; font-weight: 650; }
-  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; color: var(--ink); }
-  label:first-of-type { margin-top: 0; }
-  .hint { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
-  input[type=file], select, textarea { width: 100%; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; background: #fff; color: var(--ink); }
-  textarea { resize: vertical; min-height: 84px; }
-  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
-  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer; background: var(--accent); color: #fff; }
-  button:hover:not(:disabled) { background: var(--accent-2); }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); padding: 6px 12px; font-size: 13px; }
-  .badge { font-size: 12px; padding: 3px 8px; border-radius: 99px; background: #eef2f7; color: var(--muted); }
-  .badge.ok { background: #e6f4ec; color: var(--ok); }
-  .badge.warn { background: #fff4dc; color: var(--warn); }
-  #status { margin-top: 16px; display: none; }
-  .bar { height: 8px; background: #eef2f7; border-radius: 99px; overflow: hidden; margin: 8px 0 4px; }
-  .bar > div { height: 100%; width: 0; background: var(--accent-2); transition: width .3s; }
-  .statusline { font-size: 13.5px; color: var(--muted); }
-  .err { color: var(--err); font-size: 14px; margin-top: 8px; white-space: pre-wrap; }
-  .result { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
-  .result:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
-  .result h3 { margin: 0 0 8px; font-size: 15px; }
-  a.dl { display: inline-block; text-decoration: none; background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 14px; margin-right: 8px; margin-bottom: 6px; }
-  a.dl.alt { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
-  details { margin-top: 8px; }
-  summary { cursor: pointer; font-size: 13.5px; color: var(--accent); }
-  .preview { max-height: 260px; overflow: auto; font-size: 13.5px; background: #fafbfc; border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-top: 8px; }
-  .preview code { color: var(--muted); margin-right: 6px; }
-  pre { white-space: pre-wrap; background: #fafbfc; border: 1px solid var(--line); border-radius: 8px; padding: 12px; font-size: 13px; margin: 8px 0 0; }
-  #resultsCard, #nextCard { display: none; margin-top: 16px; }
-  ol.steps { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 13.5px; }
-  footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 20px; }
-</style>
+<meta name="description" content="Transcribe recorded HCP interviews in your browser and prepare them for analysis in Claude." />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230f766e'/><g stroke='white' stroke-width='2.6' stroke-linecap='round'><path d='M8 13v6M12.5 9v14M17 11.5v9M21.5 7.5v17M26 13v6'/></g></svg>" />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.1.0/index.min.css" />
+<link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
-<header><div class="wrap">
-  <h1>🎙️ HCP Interview Transcriber</h1>
-  <p>Voice detection (Silero VAD) and Whisper run inside your browser, so the audio is never uploaded anywhere. You get an Excel transcript and a Claude package to analyse in Claude.</p>
-</div></header>
+<body data-stage="0">
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><g stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M8 13v6M12.5 9v14M17 11.5v9M21.5 7.5v17M26 13v6"/></g></svg>
+      </span>
+      <div>
+        <div class="brand-name">HCP Interview Transcriber</div>
+        <div class="brand-sub">Recorded interviews → transcript → Claude analysis</div>
+      </div>
+    </div>
+    <div class="privacy-pill" title="Voice detection and Whisper run on this computer. Audio is never uploaded.">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5 3 4.5v5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9v-5l-7-3Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m7 10 2 2 4-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Private<span class="pill-long"> · runs on your device</span></span>
+    </div>
+  </div>
+</header>
 
 <main class="wrap">
+
+  <ol class="rail" aria-label="How it works">
+    <li><span class="rail-num">1</span><div><b>Add files</b><small>Audio and discussion guide</small></div></li>
+    <li><span class="rail-num">2</span><div><b>Transcribe</b><small>Speech detection + Whisper, in your browser</small></div></li>
+    <li><span class="rail-num">3</span><div><b>Analyse in Claude</b><small>Upload the package, paste one prompt</small></div></li>
+  </ol>
+
   <div class="grid">
     <section class="card">
-      <h2>1. Files</h2>
-      <label for="audio">Interview audio (one or more)</label>
-      <input id="audio" type="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm,.mp4" multiple />
-      <label for="dg">Discussion guide (.docx / .pdf / .txt)</label>
-      <input id="dg" type="file" accept=".docx,.pdf,.txt,.md" />
-      <label for="model">Whisper model</label>
-      <select id="model">
-        <option value="onnx-community/whisper-small.en">small.en: good accuracy (recommended)</option>
-        <option value="onnx-community/whisper-base.en">base.en: fastest, rough draft</option>
-        <option value="onnx-community/whisper-large-v3-turbo">large-v3-turbo: best accuracy, needs a good GPU</option>
+      <div class="card-head">
+        <h2>Files</h2>
+        <span class="hint-inline">Everything stays on this computer</span>
+      </div>
+
+      <label class="field-label" for="audio">Interview recordings</label>
+      <div class="drop" id="audioDrop" tabindex="0" role="button" aria-describedby="audioHint">
+        <input id="audio" type="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm,.mp4" multiple />
+        <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="drop-text"><b>Drop audio here</b> or <u>browse</u></div>
+        <div class="drop-sub" id="audioHint">m4a, mp3, wav, mp4 · one or several interviews</div>
+        <ul class="file-list" id="audioList"></ul>
+      </div>
+
+      <label class="field-label" for="dg">Discussion guide <span class="opt">recommended</span></label>
+      <div class="drop drop-sm" id="dgDrop" tabindex="0" role="button">
+        <input id="dg" type="file" accept=".docx,.pdf,.txt,.md" />
+        <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 13h6M9 17h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="drop-text"><b>Drop the guide</b> or <u>browse</u> <span class="drop-sub">.docx · .pdf · .txt</span></div>
+        <ul class="file-list" id="dgList"></ul>
+      </div>
+
+      <div class="field-label">Whisper model</div>
+      <select id="model" hidden>
+        <option value="onnx-community/whisper-small.en">small.en</option>
+        <option value="onnx-community/whisper-base.en">base.en</option>
+        <option value="onnx-community/whisper-large-v3-turbo">large-v3-turbo</option>
       </select>
-      <div class="hint">The first run downloads the model once (about 150–800 MB) and your browser keeps it. Use Chrome or Edge on a laptop or desktop.</div>
+      <div class="models" role="radiogroup" aria-label="Whisper model">
+        <label class="model">
+          <input type="radio" name="modelPick" value="onnx-community/whisper-small.en" checked />
+          <span class="model-body">
+            <span class="model-top"><b>Balanced</b><em class="tag">Recommended</em></span>
+            <span class="model-id">small.en · ~590 MB once</span>
+            <span class="meter"><i>Accuracy</i><span class="dots d3"></span></span>
+            <span class="meter"><i>Speed</i><span class="dots d3"></span></span>
+          </span>
+        </label>
+        <label class="model">
+          <input type="radio" name="modelPick" value="onnx-community/whisper-base.en" />
+          <span class="model-body">
+            <span class="model-top"><b>Fast</b></span>
+            <span class="model-id">base.en · ~150 MB once</span>
+            <span class="meter"><i>Accuracy</i><span class="dots d2"></span></span>
+            <span class="meter"><i>Speed</i><span class="dots d5"></span></span>
+          </span>
+        </label>
+        <label class="model">
+          <input type="radio" name="modelPick" value="onnx-community/whisper-large-v3-turbo" />
+          <span class="model-body">
+            <span class="model-top"><b>Accurate</b><em class="tag tag-warn">GPU</em></span>
+            <span class="model-id">large-v3-turbo · ~1.5 GB once</span>
+            <span class="meter"><i>Accuracy</i><span class="dots d5"></span></span>
+            <span class="meter"><i>Speed</i><span class="dots d2"></span></span>
+          </span>
+        </label>
+      </div>
     </section>
 
     <section class="card">
-      <h2>2. Context (optional)</h2>
-      <label for="context">Study context</label>
-      <textarea id="context" placeholder="Client / product / indication / objectives, e.g.&#10;Helsinn, R/M NPC, US oncologists. Loqtorzi vs penpulimab (Product X) and PD-1 biosimilars."></textarea>
-      <label for="terms">Key terms (correct spellings)</label>
-      <textarea id="terms" placeholder="e.g. toripalimab, Loqtorzi, Keytruda, Opdivo, nivolumab, pembrolizumab, cisplatin, carboplatin, NPC"></textarea>
-      <div class="hint">Key terms go into the Claude package so Claude can fix misheard drug names.</div>
+      <div class="card-head">
+        <h2>Context</h2>
+        <span class="hint-inline">Optional · goes into the Claude package</span>
+      </div>
+      <label class="field-label" for="context">Study context</label>
+      <textarea id="context" rows="6" placeholder="Client, product, indication, objectives. For example:&#10;Helsinn · R/M NPC · US oncologists. Loqtorzi vs penpulimab (Product X) and PD-1 biosimilars."></textarea>
+      <label class="field-label" for="terms">Key terms</label>
+      <textarea id="terms" rows="4" placeholder="toripalimab, Loqtorzi, Keytruda, Opdivo, nivolumab, pembrolizumab, cisplatin, carboplatin, NPC"></textarea>
+      <p class="note">Correct spellings of drugs, trials and diseases. Claude uses them to fix misheard terms in the transcript.</p>
+      <div class="tips">
+        <div class="tip"><span>🎧</span><p>Use the original recording. Partial or re-encoded files can lose audio at the end.</p></div>
+        <div class="tip"><span>⚡</span><p>Chrome or Edge on a laptop with a GPU is fastest. Keep this tab open while it runs.</p></div>
+      </div>
     </section>
   </div>
 
-  <section class="card" style="margin-top:16px">
-    <div class="row" style="margin-top:0">
-      <button id="go" disabled>▶ Transcribe</button>
+  <section class="actionbar card">
+    <button id="go" class="btn-primary" disabled>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4.5v11l9-5.5-9-5.5Z" fill="currentColor"/></svg>
+      Transcribe
+    </button>
+    <div class="action-meta">
       <span id="device" class="badge">Checking your browser…</span>
-    </div>
-    <div id="status">
-      <div class="statusline" id="stepLabel"></div>
-      <div class="bar"><div id="barFill"></div></div>
-      <div class="statusline" id="detail"></div>
-      <div class="err" id="error"></div>
+      <span class="action-hint" id="actionHint">Add at least one recording to start.</span>
     </div>
   </section>
 
-  <section class="card" id="resultsCard">
-    <h2>Results</h2>
+  <section id="status" class="card status">
+    <ol class="stages">
+      <li data-s="1"><span class="dot"></span>Prepare</li>
+      <li data-s="2"><span class="dot"></span>Find speech</li>
+      <li data-s="3"><span class="dot"></span>Transcribe</li>
+      <li data-s="4"><span class="dot"></span>Files ready</li>
+    </ol>
+    <div class="status-row">
+      <div class="spinner" aria-hidden="true"></div>
+      <div class="status-text">
+        <div id="stepLabel" class="step-label"></div>
+        <div id="detail" class="detail"></div>
+      </div>
+      <div id="pct" class="pct">0%</div>
+    </div>
+    <div class="bar"><div id="barFill"></div></div>
+    <div id="error" class="err"></div>
+  </section>
+
+  <section id="resultsCard" class="card">
+    <div class="card-head"><h2>Your files</h2><span class="hint-inline">Also download again any time before closing the tab</span></div>
     <div id="results"></div>
   </section>
 
-  <section class="card" id="nextCard">
-    <h2>Next: get the analysis from Claude</h2>
-    <ol class="steps">
-      <li>Open a new chat on claude.ai.</li>
-      <li>Attach the <b>Claude package (.md)</b> file.</li>
-      <li>Paste this prompt and send:</li>
+  <section id="nextCard" class="card next">
+    <div class="card-head"><h2>Get the analysis from Claude</h2></div>
+    <ol class="next-steps">
+      <li><span>1</span><div>Open a <b>new chat</b> on claude.ai</div></li>
+      <li><span>2</span><div>Attach the <b>Claude package (.md)</b> file</div></li>
+      <li><span>3</span><div>Paste this prompt and send</div></li>
     </ol>
-    <pre id="shortPrompt"></pre>
-    <div class="row"><button class="ghost" id="copyPrompt">Copy prompt</button><span id="copied" class="badge ok" style="display:none">Copied</span></div>
-    <details><summary>Full analysis prompt (already inside the package file)</summary><pre id="fullPrompt"></pre></details>
+    <div class="prompt-box">
+      <pre id="shortPrompt"></pre>
+      <button class="btn-ghost" id="copyPrompt">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6.5" y="6.5" width="10" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13.5 6.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v7A1.5 1.5 0 0 0 5 13.5h1.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        Copy prompt
+      </button>
+      <span id="copied" class="badge ok copied">Copied</span>
+    </div>
+    <p class="note">You get back an Excel workbook: DG analysis, key themes, unmet needs, product reactions, quotes, a speaker-labelled transcript, term corrections and QC flags.</p>
+    <details><summary>See the full analysis prompt (already inside the package)</summary><pre id="fullPrompt"></pre></details>
   </section>
 </main>
-<footer>Keep this tab open while it runs. A 45-minute interview takes roughly 5–15 min with a GPU, longer without.</footer>
+
+<footer class="wrap foot">
+  Voice detection: Silero VAD · Speech-to-text: OpenAI Whisper via Transformers.js · Nothing is uploaded or stored on a server.
+</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.13.1/mammoth.browser.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/bundle.min.js"></script>
+<script type="module" src="./ui.js"></script>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

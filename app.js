@@ -8,7 +8,7 @@ $("shortPrompt").textContent = SHORT_CHAT_PROMPT;
 $("fullPrompt").textContent = PROMPT;
 $("copyPrompt").onclick = async () => {
   await navigator.clipboard.writeText(SHORT_CHAT_PROMPT);
-  $("copied").style.display = "inline-block";
+  $("copied").style.display = "inline-flex";
   setTimeout(() => ($("copied").style.display = "none"), 1500);
 };
 
@@ -56,10 +56,15 @@ const transcribeBlock = (audio, timestamps = true) => new Promise((resolve, reje
 
 // ---------- UI helpers
 function setProgress(frac, detail) {
-  $("barFill").style.width = `${Math.round(Math.min(Math.max(frac, 0), 1) * 100)}%`;
+  const p = Math.round(Math.min(Math.max(frac, 0), 1) * 100);
+  $("barFill").style.width = `${p}%`;
+  if ($("pct")) $("pct").textContent = `${p}%`;
   if (detail !== undefined) $("detail").textContent = detail;
 }
-const step = (t) => ($("stepLabel").textContent = t);
+const step = (t, stage) => {
+  $("stepLabel").textContent = t;
+  if (stage) document.body.dataset.stage = String(stage);
+};
 
 // ---------- file readers
 async function readDG(file) {
@@ -129,7 +134,7 @@ function download(name, blob, alt) {
   a.href = URL.createObjectURL(blob);
   a.download = name;
   a.className = "dl" + (alt ? " alt" : "");
-  a.textContent = alt ? "⬇ Claude package (.md)" : "⬇ Excel transcript";
+  a.innerHTML = `<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>${alt ? "Claude package (.md)" : "Excel transcript"}`;
   return a;
 }
 
@@ -141,7 +146,9 @@ $("go").onclick = async () => {
   if (!files.length) return;
   running = true;
   $("go").disabled = true;
-  $("status").style.display = "block";
+  document.body.classList.remove("finished", "failed");
+  document.body.classList.add("running");
+  $("status").scrollIntoView({ behavior: "smooth", block: "center" });
   $("error").textContent = "";
   const guard = (e) => { e.preventDefault(); e.returnValue = ""; };
   window.addEventListener("beforeunload", guard);
@@ -151,20 +158,20 @@ $("go").onclick = async () => {
   try {
     const model = $("model").value;
     const modelShort = model.split("/").pop().replace("whisper-", "");
-    step("Reading discussion guide…");
+    step("Reading discussion guide…", 1);
     const dgText = await readDG($("dg").files[0]);
 
-    step("Loading Whisper model…");
+    step("Loading Whisper model…", 1);
     setProgress(0, "");
     const { device } = await loadModel(model);
 
     for (const [fi, file] of files.entries()) {
       const label = files.length > 1 ? ` (${fi + 1}/${files.length})` : "";
-      step(`Decoding audio${label}: ${file.name}`);
+      step(`Decoding audio${label}: ${file.name}`, 1);
       setProgress(0, "");
       const audio = await decodeAudio(file);
       const duration = audio.length / SR;
-      step(`Finding speech${label}: ${file.name}`);
+      step(`Finding speech${label}: ${file.name}`, 2);
       const ranges = await detectSpeech(audio, (t) => setProgress(t / duration, `Scanned ${ts(t)} of ${ts(duration)}`));
       const windows = ranges
         ? buildSpeechWindows(audio, SR, ranges)
@@ -174,7 +181,7 @@ $("go").onclick = async () => {
       let retried = 0;
       const rates = []; // words per second of speech, per window (normal speech ~2.5-4)
       const t0 = performance.now();
-      step(`Transcribing${label}: ${file.name} on ${device === "webgpu" ? "GPU" : "CPU"}` + (ranges ? ` · ${speechMin.toFixed(0)} min of speech found` : ""));
+      step(`Transcribing${label}: ${file.name} on ${device === "webgpu" ? "GPU" : "CPU"}` + (ranges ? ` · ${speechMin.toFixed(0)} min of speech found` : ""), 3);
       for (const win of windows) {
         const res = await transcribeBlock(win.audio.slice());
         let segs = windowSegments(res.chunks, win);
@@ -203,8 +210,9 @@ $("go").onclick = async () => {
 
       const div = document.createElement("div");
       div.className = "result";
-      div.innerHTML = `<h3>✅ ${esc(file.name)} <span class="badge">${ts(duration)} · ${segments.length} segments</span></h3>`;
-      div.append(
+      const words = segments.reduce((n, x) => n + x.text.split(/\s+/).filter(Boolean).length, 0);
+      div.innerHTML = `<h3>${esc(file.name)} <span class="badge ok">${ts(duration)}</span><span class="badge">${words.toLocaleString()} words</span></h3><div class="dls"></div>`;
+      div.querySelector(".dls").append(
         download(`${stem} - Transcript.xlsx`, new Blob([xlsx], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })),
         download(`${stem} - Claude package.md`, new Blob([pkg], { type: "text/markdown" }), true),
       );
@@ -216,13 +224,17 @@ $("go").onclick = async () => {
       $("resultsCard").style.display = "block";
       $("nextCard").style.display = "block";
     }
-    step("Done ✔");
-    setProgress(1, "All files transcribed. Download the files below.");
+    step("All done. Your files are ready below.", 4);
+    setProgress(1, `${files.length} recording${files.length > 1 ? "s" : ""} transcribed`);
+    document.body.classList.add("finished");
+    $("resultsCard").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (err) {
     console.error(err);
     $("error").textContent = "Error: " + (err.message || err);
+    document.body.classList.add("failed");
   } finally {
     running = false;
+    document.body.classList.remove("running");
     $("go").disabled = !$("audio").files.length;
     window.removeEventListener("beforeunload", guard);
     wake?.release?.();
