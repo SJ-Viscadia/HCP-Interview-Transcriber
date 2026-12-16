@@ -1,4 +1,4 @@
-import { ts, paragraphs, planBlocks, cleanSegments, buildPackage, buildExcel, PROMPT, SHORT_CHAT_PROMPT } from "./lib.js";
+import { ts, paragraphs, planBlocks, cleanSegments, tidySegments, speechProfile, speechSeconds, wordCount, buildPackage, buildExcel, PROMPT, SHORT_CHAT_PROMPT } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const SR = 16000;
@@ -48,10 +48,10 @@ const loadModel = (model) => new Promise((resolve, reject) => {
   loadWaiter = { resolve, reject };
   worker.postMessage({ type: "load", model });
 });
-const transcribeBlock = (audio) => new Promise((resolve, reject) => {
+const transcribeBlock = (audio, timestamps = true) => new Promise((resolve, reject) => {
   const id = nextId++;
   pending.set(id, { resolve, reject });
-  worker.postMessage({ type: "transcribe", id, audio }, [audio.buffer]);
+  worker.postMessage({ type: "transcribe", id, audio, timestamps }, [audio.buffer]);
 });
 
 // ---------- UI helpers
@@ -141,17 +141,35 @@ $("go").onclick = async () => {
       const audio = await decodeAudio(file);
       const duration = audio.length / SR;
       const blocks = planBlocks(audio, SR);
-      const segments = [];
+      const profile = speechProfile(audio, SR);
+      let segments = [];
+      let retried = 0;
+      const rates = []; // words per second of detected speech, per block (normal speech ~3.5-6)
       const t0 = performance.now();
       step(`Transcribing${label}: ${file.name} on ${device === "webgpu" ? "GPU" : "CPU"}`);
       for (const [bi, [s, e]] of blocks.entries()) {
         const res = await transcribeBlock(audio.slice(s, e));
-        segments.push(...cleanSegments(res.chunks, s / SR, e / SR));
+        let segs = cleanSegments(res.chunks, s / SR, e / SR);
+        // Whisper sometimes stops early or invents a short line and skips real speech.
+        // If there is far too little text for the speech in this block, re-run it without
+        // timestamps and keep whichever result has more words.
+        const speech = speechSeconds(profile, s, e);
+        const sorted = [...rates].sort((x, y) => x - y);
+        const typical = sorted.length >= 5 ? sorted[Math.floor(sorted.length / 2)] : 3.5;
+        if (speech > 4 && wordCount(segs) < 0.6 * typical * speech) {
+          const alt = await transcribeBlock(audio.slice(s, e), false);
+          const altSegs = cleanSegments([{ start: 0, end: (e - s) / SR, text: alt.text || "" }], s / SR, e / SR);
+          if (wordCount(altSegs) > 1.3 * wordCount(segs)) { segs = altSegs; retried++; }
+        }
+        if (speech > 4) rates.push(wordCount(segs) / speech);
+        segments.push(...segs);
         const done = e / SR, el = (performance.now() - t0) / 1000;
         const eta = (el / done) * (duration - done);
         setProgress(done / duration, `Transcribed ${ts(done)} of ${ts(duration)} · about ${Math.ceil(eta / 60)} min left`);
       }
 
+      segments = tidySegments(segments);
+      if (retried) console.info(`Re-transcribed ${retried} block(s) that came back too short.`);
       const stem = file.name.replace(/\.[^.]+$/, "");
       const meta = { file: file.name, respondent: stem.replace(/^[0-9a-f]{8}-/, "").replace(/_/g, " "), duration, model: modelShort, device };
       const xlsx = await buildExcel(window.ExcelJS, meta, segments);

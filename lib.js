@@ -67,6 +67,41 @@ export function collapseRepeats(text) {
   return out._dup >= 2 ? out.join("").trim() : text.trim();
 }
 
+/** Seconds of speech in audio[s:e], using 30 ms frames above an adaptive loudness threshold. */
+export function speechProfile(audio, sr = 16000) {
+  const hop = Math.floor(0.03 * sr), n = Math.floor(audio.length / hop);
+  const rms = new Float32Array(n);
+  for (let f = 0; f < n; f++) {
+    let e = 0;
+    for (let i = f * hop; i < (f + 1) * hop; i += 2) e += audio[i] * audio[i];
+    rms[f] = Math.sqrt(e / (hop / 2));
+  }
+  const sorted = Float32Array.from(rms).sort();
+  const thr = Math.max(0.006, 0.15 * sorted[Math.floor(n * 0.95)]);
+  return { hop, rms, thr };
+}
+export function speechSeconds(profile, s, e) {
+  let c = 0;
+  for (let f = Math.floor(s / profile.hop); f < Math.min(profile.rms.length, Math.floor(e / profile.hop)); f++) if (profile.rms[f] > profile.thr) c++;
+  return (c * profile.hop) / 16000;
+}
+export const wordCount = (segs) => segs.reduce((a, x) => a + x.text.split(/\s+/).filter(Boolean).length, 0);
+
+/** Whole-transcript cleanup: drop Whisper's silence hallucination "You", and keep only one of
+ *  3+ identical consecutive segments (e.g. "Okay." x 21 while the respondent reads a slide). */
+export function tidySegments(segs) {
+  const out = [];
+  for (let i = 0; i < segs.length; i++) {
+    const t = segs[i].text.trim();
+    if (/^you\.?$/i.test(t)) continue;
+    let j = i;
+    while (j + 1 < segs.length && segs[j + 1].text.trim().toLowerCase() === t.toLowerCase()) j++;
+    if (j - i + 1 >= 3) { out.push({ ...segs[i], end: segs[j].end }); i = j; continue; }
+    out.push(segs[i]);
+  }
+  return out;
+}
+
 export function cleanSegments(chunks, offset, blockEnd) {
   const segs = [];
   chunks.forEach((c, i) => {
