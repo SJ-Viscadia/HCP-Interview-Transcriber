@@ -227,13 +227,15 @@ Rules:
 - Keep summaries short and specific (numbers, drug names, patient types), written for a client-facing deliverable.
 - Where the respondent is uncertain or contradicts themselves, say so.
 
+If the hcp-interview-analysis skill is available, use it to build and check the workbook (it fixes the sheet layout and verifies every quote against the transcript).
+
 After the workbook, give me a short executive summary in chat: the top 5 takeaways in 5 bullets, plus anything surprising or worth probing in later interviews.`;
 
 export const promptFor = (info) => (info ? PROMPT.replace(WHISPER_NOTE, transcriptNote(info)) : PROMPT);
 
 export const SHORT_CHAT_PROMPT =
   "I've attached an HCP interview analysis package (instructions, discussion guide and transcript). " +
-  "Please follow the INSTRUCTIONS FOR CLAUDE section in the file exactly and give me the Excel workbook plus the executive summary.";
+  "Please follow the INSTRUCTIONS FOR CLAUDE section in the file exactly (use the hcp-interview-analysis skill if you have it) and give me the Excel workbook plus the executive summary.";
 
 export function buildPackage(meta, segments, dgText = "", context = "", keyTerms = "") {
   const d = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });

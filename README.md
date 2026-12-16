@@ -29,3 +29,6 @@ See `desktop/README.md`. Double-click `Start (Windows).bat` or `Start (Mac).comm
 
 ## Changing the analysis prompt
 Edit `PROMPT` in `lib.js` (web) and in `desktop/core.py` (desktop), then redeploy or restart.
+
+## Analysis skill
+`hcp-interview-analysis.skill` is a Claude skill that builds the standard 9-sheet analysis workbook from a Claude package and checks every quote against the transcript. The site offers it for download on the results page; each user adds it to Claude once. Source: `skill/hcp-interview-analysis/`.
