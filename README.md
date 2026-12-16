@@ -2,6 +2,10 @@
 
 Turns recorded HCP interviews into an **Excel transcript** and a **Claude package** (analysis prompt + discussion guide + transcript). Attach the package to a claude.ai chat to get a full analysis workbook: DG analysis, themes, unmet needs, product reactions, quotes, a speaker-labelled transcript and QC flags.
 
+**Two ways in (web version):**
+- **I have a recording:** speech detection + Whisper transcribe it in the browser, then the tool builds the Claude package.
+- **I have a transcript:** upload an existing transcript (Teams/Zoom `.vtt`, `.srt`, `.docx`, `.pdf`, `.txt`) with the guide. No transcription; you get the same Claude package and prompt. Speaker names and timestamps are kept when present.
+
 Two versions:
 
 | | Web (this folder) | Desktop (`desktop/`) |

@@ -190,11 +190,25 @@ export function cleanSegments(chunks, offset, blockEnd) {
   return segs;
 }
 
-export const PROMPT = `You are a senior pharmaceutical primary market research analyst. Below is (1) the study context, (2) the discussion guide (DG), and (3) an automatic transcript of one in-depth interview (IDI) with a healthcare professional (HCP).
-
-About the transcript:
+const WHISPER_NOTE = `About the transcript:
 - It was made by Whisper speech-to-text. It has timestamps but NO speaker labels. Work out who is the Interviewer (moderator) and who is the Respondent (HCP) from context. A paragraph can contain both speakers.
-- Drug names, trial names and medical terms may be misheard. Correct them where the context makes the intended term clear (use the key terms and the DG), and list every correction you made.
+- Drug names, trial names and medical terms may be misheard. Correct them where the context makes the intended term clear (use the key terms and the DG), and list every correction you made.`;
+
+export function transcriptNote(info) {
+  const lines = ["About the transcript:", `- It was supplied by the user as an existing transcript (file: ${info.file}).`];
+  lines.push(info.hasSpeakers
+    ? "- It includes speaker labels. Map them to Interviewer (moderator) and Respondent (HCP); if a label is a person's name, work out from context which role they played. Check the labels look right and flag any that seem wrong."
+    : "- It may not include speaker labels. If none are present, work out who is the Interviewer (moderator) and who is the Respondent (HCP) from context.");
+  lines.push(info.hasTimes
+    ? "- It includes timestamps. Use them for every [mm:ss] reference."
+    : "- It may not include timestamps. Use any timestamps present; otherwise cite verbatims as [n/a] and keep them in transcript order.");
+  lines.push("- If it was produced by automatic transcription (Teams, Zoom, Otter or similar), drug names, trial names and medical terms may be wrong. Correct them where the context makes the intended term clear (use the key terms and the DG), and list every correction you made.");
+  return lines.join("\n");
+}
+
+export const PROMPT = `You are a senior pharmaceutical primary market research analyst. Below is (1) the study context, (2) the discussion guide (DG), and (3) a transcript of one in-depth interview (IDI) with a healthcare professional (HCP).
+
+${WHISPER_NOTE}
 
 Your task: analyse the interview against the discussion guide and give me a downloadable Excel workbook (.xlsx) with these sheets:
 
@@ -214,6 +228,8 @@ Rules:
 - Where the respondent is uncertain or contradicts themselves, say so.
 
 After the workbook, give me a short executive summary in chat: the top 5 takeaways in 5 bullets, plus anything surprising or worth probing in later interviews.`;
+
+export const promptFor = (info) => (info ? PROMPT.replace(WHISPER_NOTE, transcriptNote(info)) : PROMPT);
 
 export const SHORT_CHAT_PROMPT =
   "I've attached an HCP interview analysis package (instructions, discussion guide and transcript). " +
@@ -285,5 +301,97 @@ export async function buildExcel(ExcelJS, meta, segments) {
   segments.forEach((x, i) => r.addRow([i + 1, +x.start.toFixed(2), +x.end.toFixed(2), x.text]));
   style(r);
 
+  return wb.xlsx.writeBuffer();
+}
+
+
+// ---------------------------------------------------------------- existing transcripts
+const toSec = (t) => {
+  const p = t.replace(",", ".").split(":").map(Number);
+  return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p.length === 2 ? p[0] * 60 + p[1] : p[0];
+};
+
+/** Parse WebVTT / SRT captions (Teams, Zoom, Otter exports) into {start, end, speaker, text} turns. */
+export function parseCaptions(raw) {
+  const blocks = raw.replace(/\r/g, "").split(/\n\s*\n/);
+  const cues = [];
+  const timeRe = /((?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*((?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3})/;
+  for (const b of blocks) {
+    const lines = b.split("\n").map((l) => l.trim()).filter(Boolean);
+    const ti = lines.findIndex((l) => timeRe.test(l));
+    if (ti < 0) continue;
+    const [, a, z] = lines[ti].match(timeRe);
+    let text = lines.slice(ti + 1).join(" ");
+    let speaker = "";
+    const v = text.match(/^<v\s+([^>]+)>/i);
+    if (v) speaker = v[1].trim();
+    text = text.replace(/<\/?[^>]+>/g, "").trim();
+    if (!speaker) {
+      const m = text.match(/^([A-Z][\w .'-]{0,40}?):\s+(.*)$/);
+      if (m) { speaker = m[1].trim(); text = m[2]; }
+    }
+    if (text) cues.push({ start: toSec(a), end: toSec(z), speaker, text });
+  }
+  // merge consecutive cues from the same speaker into turns
+  const turns = [];
+  for (const c of cues) {
+    const last = turns[turns.length - 1];
+    if (last && c.speaker && last.speaker === c.speaker && c.start - last.end < 2) { last.text += " " + c.text; last.end = c.end; }
+    else turns.push({ ...c });
+  }
+  return turns;
+}
+
+/** Normalise any supported transcript into turns plus flags for the prompt. */
+export function parseTranscript(name, text) {
+  const isCaption = /\.(vtt|srt)$/i.test(name) || /^WEBVTT/.test(text.trim()) || /-->/.test(text.slice(0, 2000));
+  if (isCaption) {
+    const turns = parseCaptions(text);
+    if (turns.length) return { turns, hasTimes: true, hasSpeakers: turns.some((t) => t.speaker), format: "captions" };
+  }
+  const clean = text.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  const hasTimes = /(^|\s|\[)(\d{1,2}:)?\d{1,2}:\d{2}(\]|\s|$)/m.test(clean);
+  const hasSpeakers = /^\s*[A-Z][\w .'-]{0,40}:\s/m.test(clean) || /^(Interviewer|Moderator|Respondent|Speaker \d+)\b/im.test(clean);
+  return { turns: null, text: clean, hasTimes, hasSpeakers, format: "text" };
+}
+
+export function buildTranscriptPackage(meta, parsed, dgText = "", context = "", keyTerms = "") {
+  const d = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  const info = { file: meta.file, hasTimes: parsed.hasTimes, hasSpeakers: parsed.hasSpeakers };
+  const L = [
+    "# HCP Interview - Analysis Package", "",
+    `- Transcript file: ${meta.file}`,
+    `- Respondent: ${meta.respondent || "Not specified"}`,
+    parsed.turns ? `- Duration: ${ts(parsed.turns.at(-1).end)}` : "- Duration: not stated in transcript",
+    `- Package created: ${d} from an existing transcript (no new transcription)`, "",
+    "## INSTRUCTIONS FOR CLAUDE", "", promptFor(info), "",
+    "## 1. STUDY CONTEXT", "",
+    context.trim() || "Not provided - infer the product, indication and objectives from the DG and transcript.", "",
+  ];
+  if (keyTerms.trim()) L.push(`Key terms (correct spellings): ${keyTerms.trim()}`, "");
+  L.push("## 2. DISCUSSION GUIDE", "",
+    dgText.trim() || "No discussion guide was attached. Structure the analysis by the topics the interview actually covered.",
+    "", "## 3. TRANSCRIPT", "");
+  if (parsed.turns) for (const t of parsed.turns) L.push(`[${ts(t.start)}]${t.speaker ? " " + t.speaker + ":" : ""} ${t.text}`, "");
+  else L.push(parsed.text, "");
+  L.push("## END OF PACKAGE");
+  return L.join("\n");
+}
+
+export async function buildTranscriptExcel(ExcelJS, meta, parsed) {
+  const wb = new ExcelJS.Workbook();
+  const font = { name: "Arial", size: 10 };
+  const s = wb.addWorksheet("Summary");
+  s.columns = [{ width: 24 }, { width: 80 }];
+  [["Transcript file", meta.file], ["Respondent", meta.respondent || ""], ["Turns", parsed.turns.length],
+   ["Duration", ts(parsed.turns.at(-1).end)], ["Speakers", [...new Set(parsed.turns.map((t) => t.speaker).filter(Boolean))].join(", ") || "Not labelled"],
+   ["Source", "Existing transcript uploaded by the user (no new transcription)"]].forEach((r) => s.addRow(r));
+  s.eachRow((row) => { row.getCell(1).font = { ...font, bold: true }; row.getCell(2).font = font; row.getCell(2).alignment = { wrapText: true, vertical: "top" }; });
+  const t = wb.addWorksheet("Transcript");
+  t.columns = [{ header: "#", width: 6 }, { header: "Start", width: 10 }, { header: "End", width: 10 }, { header: "Speaker", width: 22 }, { header: "Text", width: 110 }];
+  t.getRow(1).eachCell((c) => { c.font = { name: "Arial", bold: true, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1F3864" } }; });
+  t.views = [{ state: "frozen", ySplit: 1 }];
+  parsed.turns.forEach((x, i) => t.addRow([i + 1, ts(x.start), ts(x.end), x.speaker, x.text]));
+  t.eachRow((row, n) => { if (n > 1) row.eachCell((c) => { c.font = font; c.alignment = { wrapText: true, vertical: "top" }; }); });
   return wb.xlsx.writeBuffer();
 }

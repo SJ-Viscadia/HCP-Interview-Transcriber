@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.1.0/index.min.css" />
 <link rel="stylesheet" href="./styles.css" />
 </head>
-<body data-stage="0">
+<body data-stage="0" data-mode="audio">
 
 <header class="topbar">
   <div class="wrap topbar-inner">
@@ -34,9 +34,20 @@
 
   <ol class="rail" aria-label="How it works">
     <li><span class="rail-num">1</span><div><b>Add files</b><small>Audio and discussion guide</small></div></li>
-    <li><span class="rail-num">2</span><div><b>Transcribe</b><small>Speech detection + Whisper, in your browser</small></div></li>
+    <li><span class="rail-num">2</span><div><b>Transcribe</b><small>Speech detection + Whisper, in your browser. Skipped if you already have a transcript</small></div></li>
     <li><span class="rail-num">3</span><div><b>Analyse in Claude</b><small>Upload the package, paste one prompt</small></div></li>
   </ol>
+
+  <div class="modebar" role="tablist" aria-label="What do you have?">
+    <button class="mode-btn" role="tab" data-mode="audio" aria-selected="true">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2.5" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <span><b>I have a recording</b><small>Transcribe it here, then analyse</small></span>
+    </button>
+    <button class="mode-btn" role="tab" data-mode="transcript" aria-selected="false">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 2.5H6A1.5 1.5 0 0 0 4.5 4v12A1.5 1.5 0 0 0 6 17.5h8a1.5 1.5 0 0 0 1.5-1.5V6L12 2.5Zm0 0V6h3.5M7.5 10h5M7.5 13h3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span><b>I have a transcript</b><small>Skip transcription, just get the package</small></span>
+    </button>
+  </div>
 
   <div class="grid">
     <section class="card">
@@ -45,6 +56,19 @@
         <span class="hint-inline">Everything stays on this computer</span>
       </div>
 
+      <div class="mode-transcript">
+        <label class="field-label" for="transcript">Interview transcripts</label>
+        <div class="drop" id="transcriptDrop" tabindex="0" role="button">
+          <input id="transcript" type="file" accept=".vtt,.srt,.docx,.pdf,.txt,.md" multiple />
+          <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 13h6M9 17h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div class="drop-text"><b>Drop transcript here</b> or <u>browse</u></div>
+          <div class="drop-sub">Teams / Zoom .vtt, .srt, .docx, .pdf or .txt · one or several</div>
+          <ul class="file-list" id="transcriptList"></ul>
+        </div>
+        <p class="note">Speaker names and timestamps are kept when the file has them (e.g. Teams or Zoom .vtt).</p>
+      </div>
+
+      <div class="mode-audio">
       <label class="field-label" for="audio">Interview recordings</label>
       <div class="drop" id="audioDrop" tabindex="0" role="button" aria-describedby="audioHint">
         <input id="audio" type="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm,.mp4" multiple />
@@ -52,6 +76,7 @@
         <div class="drop-text"><b>Drop audio here</b> or <u>browse</u></div>
         <div class="drop-sub" id="audioHint">m4a, mp3, wav, mp4 · one or several interviews</div>
         <ul class="file-list" id="audioList"></ul>
+      </div>
       </div>
 
       <label class="field-label" for="dg">Discussion guide <span class="opt">recommended</span></label>
@@ -62,6 +87,7 @@
         <ul class="file-list" id="dgList"></ul>
       </div>
 
+      <div class="mode-audio">
       <div class="field-label">Whisper model</div>
       <select id="model" hidden>
         <option value="onnx-community/whisper-small.en">small.en</option>
@@ -97,6 +123,7 @@
           </span>
         </label>
       </div>
+      </div>
     </section>
 
     <section class="card">
@@ -110,8 +137,9 @@
       <textarea id="terms" rows="4" placeholder="toripalimab, Loqtorzi, Keytruda, Opdivo, nivolumab, pembrolizumab, cisplatin, carboplatin, NPC"></textarea>
       <p class="note">Correct spellings of drugs, trials and diseases. Claude uses them to fix misheard terms in the transcript.</p>
       <div class="tips">
-        <div class="tip"><span>🎧</span><p>Use the original recording. Partial or re-encoded files can lose audio at the end.</p></div>
-        <div class="tip"><span>⚡</span><p>Chrome or Edge on a laptop with a GPU is fastest. Keep this tab open while it runs.</p></div>
+        <div class="tip mode-audio"><span>🎧</span><p>Use the original recording. Partial or re-encoded files can lose audio at the end.</p></div>
+        <div class="tip mode-transcript"><span>📝</span><p>Teams and Zoom .vtt files keep speaker names and timestamps, which gives Claude the most to work with.</p></div>
+        <div class="tip mode-audio"><span>⚡</span><p>Chrome or Edge on a laptop with a GPU is fastest. Keep this tab open while it runs.</p></div>
       </div>
     </section>
   </div>
@@ -119,10 +147,10 @@
   <section class="actionbar card">
     <button id="go" class="btn-primary" disabled>
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4.5v11l9-5.5-9-5.5Z" fill="currentColor"/></svg>
-      Transcribe
+      <span id="goLabel">Transcribe</span>
     </button>
     <div class="action-meta">
-      <span id="device" class="badge">Checking your browser…</span>
+      <span class="mode-audio-inline"><span id="device" class="badge">Checking your browser…</span></span>
       <span class="action-hint" id="actionHint">Add at least one recording to start.</span>
     </div>
   </section>

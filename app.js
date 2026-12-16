@@ -1,4 +1,4 @@
-import { ts, paragraphs, planBlocks, buildSpeechWindows, windowSegments, tidySegments, wordCount, buildPackage, buildExcel, PROMPT, SHORT_CHAT_PROMPT } from "./lib.js";
+import { ts, paragraphs, planBlocks, buildSpeechWindows, windowSegments, tidySegments, wordCount, buildPackage, buildExcel, PROMPT, SHORT_CHAT_PROMPT, parseTranscript, buildTranscriptPackage, buildTranscriptExcel, promptFor } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const SR = 16000;
@@ -21,7 +21,13 @@ $("copyPrompt").onclick = async () => {
   b.className = "badge " + (gpu ? "ok" : "warn");
 })();
 
-$("audio").onchange = () => ($("go").disabled = !$("audio").files.length || running);
+const inTranscriptMode = () => document.body.dataset.mode === "transcript";
+const refreshGo = () => {
+  const files = inTranscriptMode() ? $("transcript").files : $("audio").files;
+  $("go").disabled = running || !files.length;
+};
+["audio", "transcript"].forEach((id) => $(id).addEventListener("change", refreshGo));
+document.addEventListener("modechange", refreshGo);
 
 // ---------- worker plumbing
 const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
@@ -142,6 +148,8 @@ const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">":
 
 // ---------- main
 $("go").onclick = async () => {
+  if (inTranscriptMode()) return runTranscriptMode();
+  $("fullPrompt").textContent = PROMPT;
   const files = [...$("audio").files];
   if (!files.length) return;
   running = true;
@@ -235,8 +243,81 @@ $("go").onclick = async () => {
   } finally {
     running = false;
     document.body.classList.remove("running");
-    $("go").disabled = !$("audio").files.length;
+    refreshGo();
     window.removeEventListener("beforeunload", guard);
     wake?.release?.();
   }
 };
+
+
+// ---------- transcript mode: no transcription, just build the Claude package
+function addResult(title, badges, links, previewHtml) {
+  const div = document.createElement("div");
+  div.className = "result";
+  div.innerHTML = `<h3>${esc(title)} ${badges}</h3><div class="dls"></div>`;
+  div.querySelector(".dls").append(...links);
+  if (previewHtml) {
+    const det = document.createElement("details");
+    det.innerHTML = `<summary>Preview transcript</summary><div class="preview">${previewHtml}</div>`;
+    div.append(det);
+  }
+  $("results").append(div);
+  $("resultsCard").style.display = "block";
+  $("nextCard").style.display = "block";
+}
+
+async function readTranscriptFile(file) {
+  if (/\.(docx|pdf)$/i.test(file.name)) return readDG(file); // same readers as the guide
+  return new TextDecoder().decode(await file.arrayBuffer());
+}
+
+async function runTranscriptMode() {
+  const files = [...$("transcript").files];
+  if (!files.length) return;
+  running = true;
+  refreshGo();
+  document.body.classList.remove("finished", "failed");
+  document.body.classList.add("running");
+  $("error").textContent = "";
+  $("status").scrollIntoView({ behavior: "smooth", block: "center" });
+  try {
+    step("Reading discussion guide…", 1);
+    setProgress(0.1, "");
+    const dgText = await readDG($("dg").files[0]);
+    for (const [i, file] of files.entries()) {
+      step(`Reading transcript${files.length > 1 ? ` (${i + 1}/${files.length})` : ""}: ${file.name}`, 1);
+      const text = await readTranscriptFile(file);
+      if (!text.trim()) throw new Error(`"${file.name}" has no readable text.`);
+      const parsed = parseTranscript(file.name, text);
+      const stem = file.name.replace(/\.[^.]+$/, "");
+      const meta = { file: file.name, respondent: stem.replace(/^[0-9a-f]{8}-/, "").replace(/_/g, " ") };
+      const pkg = buildTranscriptPackage(meta, parsed, dgText, $("context").value, $("terms").value);
+      const links = [download(`${stem} - Claude package.md`, new Blob([pkg], { type: "text/markdown" }), true)];
+      if (parsed.turns) {
+        const xlsx = await buildTranscriptExcel(window.ExcelJS, meta, parsed);
+        links.unshift(download(`${stem} - Transcript.xlsx`, new Blob([xlsx], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })));
+      }
+      const words = (parsed.turns ? parsed.turns.map((t) => t.text).join(" ") : parsed.text).split(/\s+/).filter(Boolean).length;
+      const flags = `<span class="badge ok">transcript</span><span class="badge">${words.toLocaleString()} words</span>` +
+        `<span class="badge">${parsed.hasSpeakers ? "speakers ✓" : "no speaker labels"}</span><span class="badge">${parsed.hasTimes ? "timestamps ✓" : "no timestamps"}</span>`;
+      const preview = parsed.turns
+        ? parsed.turns.slice(0, 30).map((t) => `<p><code>${ts(t.start)}</code>${t.speaker ? `<b>${esc(t.speaker)}:</b> ` : ""}${esc(t.text)}</p>`).join("")
+        : parsed.text.split(/\n+/).slice(0, 30).map((l) => `<p>${esc(l)}</p>`).join("");
+      addResult(file.name, flags, links, preview);
+      setProgress((i + 1) / files.length, "");
+    }
+    $("fullPrompt").textContent = promptFor({ file: "your transcript", hasTimes: true, hasSpeakers: true });
+    step("All done. Your Claude package is ready below.", 4);
+    setProgress(1, `${files.length} transcript${files.length > 1 ? "s" : ""} packaged, no transcription needed`);
+    document.body.classList.add("finished");
+    $("resultsCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (err) {
+    console.error(err);
+    $("error").textContent = "Error: " + (err.message || err);
+    document.body.classList.add("failed");
+  } finally {
+    running = false;
+    document.body.classList.remove("running");
+    refreshGo();
+  }
+}
