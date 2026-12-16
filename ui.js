@@ -34,6 +34,7 @@ function wireDrop(dropId, inputId, listId, accept) {
 
 wireDrop("audioDrop", "audio", "audioList", (f) => f.type.startsWith("audio/") || f.type.startsWith("video/") || /\.(m4a|mp3|wav|aac|ogg|flac|webm|mp4|wma)$/i.test(f.name));
 wireDrop("transcriptDrop", "transcript", "transcriptList", (f) => /\.(vtt|srt|docx|pdf|txt|md)$/i.test(f.name));
+wireDrop("notesDrop", "notes", "notesList", (f) => /\.(docx|pdf|txt|md)$/i.test(f.name));
 wireDrop("dgDrop", "dg", "dgList", (f) => /\.(docx|pdf|txt|md)$/i.test(f.name));
 
 // Model cards -> hidden <select id="model"> that app.js reads
@@ -61,7 +62,7 @@ function updateHint() {
   const isT = mode() === "transcript";
   const n = (isT ? $("transcript") : $("audio")).files.length;
   const what = isT ? "transcript" : "recording";
-  const guide = $("dg").files.length ? " · guide attached" : " · no guide attached";
+  const guide = ($("dg").files.length ? " · guide attached" : " · no guide attached") + (isT && $("notes").files.length ? " · summary attached" : "");
   hint.textContent = n ? `${n} ${what}${n > 1 ? "s" : ""} ready${guide}` : `Add at least one ${what} to start.`;
 }
-["audio", "transcript", "dg"].forEach((id) => $(id).addEventListener("change", updateHint));
+["audio", "transcript", "dg", "notes"].forEach((id) => $(id).addEventListener("change", updateHint));

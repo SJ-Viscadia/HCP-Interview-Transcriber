@@ -284,31 +284,50 @@ async function runTranscriptMode() {
     step("Reading discussion guide…", 1);
     setProgress(0.1, "");
     const dgText = await readDG($("dg").files[0]);
+    // Read and classify everything dropped in the transcript box
+    const items = [];
     for (const [i, file] of files.entries()) {
       step(`Reading transcript${files.length > 1 ? ` (${i + 1}/${files.length})` : ""}: ${file.name}`, 1);
       const text = await readTranscriptFile(file);
       if (!text.trim()) throw new Error(`"${file.name}" has no readable text.`);
-      const parsed = parseTranscript(file.name, text);
+      items.push({ file, text, parsed: parseTranscript(file.name, text) });
+      setProgress(0.1 + 0.5 * ((i + 1) / files.length), "");
+    }
+    // A short file with no speakers or timestamps next to a real transcript is a summary, not a transcript
+    const isSummary = (x) => !x.parsed.turns && !x.parsed.hasSpeakers && !x.parsed.hasTimes && x.text.split(/\s+/).length < 2000;
+    let transcripts = items.filter((x) => !isSummary(x));
+    let autoNotes = items.filter(isSummary);
+    if (!transcripts.length) { transcripts = items; autoNotes = []; }
+    let notes = null;
+    if ($("notes").files[0]) notes = { file: $("notes").files[0].name, text: await readTranscriptFile($("notes").files[0]) };
+    else if (autoNotes.length && transcripts.length === 1) notes = { file: autoNotes.map((x) => x.file.name).join(", "), text: autoNotes.map((x) => x.text).join("\n\n") };
+    else transcripts = items; // can't tell which summary belongs to which transcript: treat all as transcripts
+
+    for (const [i, { file, parsed }] of transcripts.entries()) {
       const stem = file.name.replace(/\.[^.]+$/, "");
       const meta = { file: file.name, respondent: stem.replace(/^[0-9a-f]{8}-/, "").replace(/_/g, " ") };
-      const pkg = buildTranscriptPackage(meta, parsed, dgText, $("context").value, $("terms").value);
+      const pkg = buildTranscriptPackage(meta, parsed, dgText, $("context").value, $("terms").value, notes);
       const links = [download(`${stem} - Claude package.md`, new Blob([pkg], { type: "text/markdown" }), true)];
       if (parsed.turns) {
         const xlsx = await buildTranscriptExcel(window.ExcelJS, meta, parsed);
         links.unshift(download(`${stem} - Transcript.xlsx`, new Blob([xlsx], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })));
       }
       const words = (parsed.turns ? parsed.turns.map((t) => t.text).join(" ") : parsed.text).split(/\s+/).filter(Boolean).length;
+      const speakers = parsed.turns ? [...new Set(parsed.turns.map((t) => t.speaker).filter(Boolean))] : [];
       const flags = `<span class="badge ok">transcript</span><span class="badge">${words.toLocaleString()} words</span>` +
-        `<span class="badge">${parsed.hasSpeakers ? "speakers ✓" : "no speaker labels"}</span><span class="badge">${parsed.hasTimes ? "timestamps ✓" : "no timestamps"}</span>`;
+        (parsed.turns ? `<span class="badge">${parsed.turns.length} turns</span>` : "") +
+        `<span class="badge">${speakers.length ? "speakers: " + esc(speakers.slice(0, 3).join(", ")) : parsed.hasSpeakers ? "speakers ✓" : "no speaker labels"}</span>` +
+        `<span class="badge">${parsed.hasTimes ? "timestamps ✓" : "no timestamps"}</span>` +
+        (notes ? `<span class="badge">+ summary: ${esc(notes.file)}</span>` : "");
       const preview = parsed.turns
         ? parsed.turns.slice(0, 30).map((t) => `<p><code>${ts(t.start)}</code>${t.speaker ? `<b>${esc(t.speaker)}:</b> ` : ""}${esc(t.text)}</p>`).join("")
         : parsed.text.split(/\n+/).slice(0, 30).map((l) => `<p>${esc(l)}</p>`).join("");
       addResult(file.name, flags, links, preview);
-      setProgress((i + 1) / files.length, "");
+      setProgress(0.6 + 0.4 * ((i + 1) / transcripts.length), "");
     }
     $("fullPrompt").textContent = promptFor({ file: "your transcript", hasTimes: true, hasSpeakers: true });
     step("All done. Your Claude package is ready below.", 4);
-    setProgress(1, `${files.length} transcript${files.length > 1 ? "s" : ""} packaged, no transcription needed`);
+    setProgress(1, `${transcripts.length} transcript${transcripts.length > 1 ? "s" : ""} packaged${notes ? " with summary" : ""}, no transcription needed`);
     document.body.classList.add("finished");
     $("resultsCard").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (err) {

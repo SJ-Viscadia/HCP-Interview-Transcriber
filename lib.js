@@ -342,6 +342,34 @@ export function parseCaptions(raw) {
   return turns;
 }
 
+/**
+ * Parse speaker-labelled text transcripts (docx/pdf/txt exports). Supported header styles:
+ *   [00:00:16.570] - Alena Moderator   (text on the following lines)
+ *   Alena Moderator   0:16              (Teams .docx export; text on following lines)
+ *   [00:16] Alena Moderator: text       (inline)
+ * Returns null unless at least 3 headers are found.
+ */
+export function parseLabelledText(text) {
+  const T = "((?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?:[.,]\\d+)?)";
+  const hdrA = new RegExp(`^\\[?${T}\\]?\\s*[-–—|]\\s*(.{1,60})$`);           // [time] - Speaker
+  const hdrB = new RegExp(`^(\\S.{0,58}?)\\s+\\[?${T}\\]?$`);                 // Speaker   time
+  const inl = new RegExp(`^\\[?${T}\\]?\\s*[-–—]?\\s*([^:\\[\\]]{1,40}):\\s+(.+)$`); // [time] Speaker: text
+  const lines = text.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const turns = [];
+  let cur = null, headers = 0;
+  for (const l of lines) {
+    let m;
+    if ((m = l.match(inl))) { headers++; cur = { start: toSec(m[1]), speaker: m[2].trim(), text: m[3].trim() }; turns.push(cur); continue; }
+    if ((m = l.match(hdrA))) { headers++; cur = { start: toSec(m[1]), speaker: m[2].trim(), text: "" }; turns.push(cur); continue; }
+    if ((m = l.match(hdrB)) && !/[.?!,]$/.test(m[1])) { headers++; cur = { start: toSec(m[2]), speaker: m[1].trim(), text: "" }; turns.push(cur); continue; }
+    if (cur) cur.text += (cur.text ? " " : "") + l;
+  }
+  if (headers < 3) return null;
+  const out = turns.filter((t) => t.text);
+  out.forEach((t, i) => (t.end = out[i + 1] ? Math.max(out[i + 1].start, t.start) : t.start + Math.max(2, t.text.split(/\s+/).length / 2.5)));
+  return out;
+}
+
 /** Normalise any supported transcript into turns plus flags for the prompt. */
 export function parseTranscript(name, text) {
   const isCaption = /\.(vtt|srt)$/i.test(name) || /^WEBVTT/.test(text.trim()) || /-->/.test(text.slice(0, 2000));
@@ -349,13 +377,15 @@ export function parseTranscript(name, text) {
     const turns = parseCaptions(text);
     if (turns.length) return { turns, hasTimes: true, hasSpeakers: turns.some((t) => t.speaker), format: "captions" };
   }
+  const labelled = parseLabelledText(text);
+  if (labelled && labelled.length >= 3) return { turns: labelled, hasTimes: true, hasSpeakers: labelled.some((t) => t.speaker), format: "labelled" };
   const clean = text.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
-  const hasTimes = /(^|\s|\[)(\d{1,2}:)?\d{1,2}:\d{2}(\]|\s|$)/m.test(clean);
+  const hasTimes = /(^|\s|\[)(\d{1,2}:)?\d{1,2}:\d{2}([.,]\d+)?(\]|\s|$)/m.test(clean);
   const hasSpeakers = /^\s*[A-Z][\w .'-]{0,40}:\s/m.test(clean) || /^(Interviewer|Moderator|Respondent|Speaker \d+)\b/im.test(clean);
   return { turns: null, text: clean, hasTimes, hasSpeakers, format: "text" };
 }
 
-export function buildTranscriptPackage(meta, parsed, dgText = "", context = "", keyTerms = "") {
+export function buildTranscriptPackage(meta, parsed, dgText = "", context = "", keyTerms = "", notes = null) {
   const d = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
   const info = { file: meta.file, hasTimes: parsed.hasTimes, hasSpeakers: parsed.hasSpeakers };
   const L = [
@@ -374,6 +404,11 @@ export function buildTranscriptPackage(meta, parsed, dgText = "", context = "", 
     "", "## 3. TRANSCRIPT", "");
   if (parsed.turns) for (const t of parsed.turns) L.push(`[${ts(t.start)}]${t.speaker ? " " + t.speaker + ":" : ""} ${t.text}`, "");
   else L.push(parsed.text, "");
+  if (notes && notes.text.trim()) {
+    L.push(`## 4. SUPPORTING NOTES (secondary source: ${notes.file})`, "",
+      "These are notes or an AI-generated call summary supplied with the transcript. Treat them as secondary: base every finding, number and quote on the TRANSCRIPT. Use the notes only to cross-check, and add a row to the QC Flags sheet for anything in the notes that the transcript does not support or that contradicts it.", "",
+      notes.text.trim(), "");
+  }
   L.push("## END OF PACKAGE");
   return L.join("\n");
 }

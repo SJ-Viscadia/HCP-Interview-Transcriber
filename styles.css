@@ -223,3 +223,5 @@ body[data-mode="audio"] .mode-transcript { display: none !important; }
 body[data-mode="transcript"] .mode-audio, body[data-mode="transcript"] .mode-audio-inline { display: none !important; }
 body[data-mode="transcript"] .stages li[data-s="2"], body[data-mode="transcript"] .stages li[data-s="3"] { display: none; }
 .mode-transcript .note { margin-top: 10px; }
+
+.note code { font-family: var(--mono); font-size: 11.5px; background: var(--accent-soft); color: var(--accent); padding: 0 5px; border-radius: 4px; }

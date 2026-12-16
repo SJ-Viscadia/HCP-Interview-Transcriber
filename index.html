@@ -65,7 +65,15 @@
           <div class="drop-sub">Teams / Zoom .vtt, .srt, .docx, .pdf or .txt · one or several</div>
           <ul class="file-list" id="transcriptList"></ul>
         </div>
-        <p class="note">Speaker names and timestamps are kept when the file has them (e.g. Teams or Zoom .vtt).</p>
+        <p class="note">Speaker names and timestamps are kept when the file has them (Teams/Zoom .vtt, or .docx exports like <code>[00:00:16] - Moderator</code>).</p>
+
+        <label class="field-label" for="notes">Call summary or notes <span class="opt">optional</span></label>
+        <div class="drop drop-sm" id="notesDrop" tabindex="0" role="button">
+          <input id="notes" type="file" accept=".docx,.pdf,.txt,.md" />
+          <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 9.5h14M5 14h9M5 18.5h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <div class="drop-text"><b>Drop a summary</b> or <u>browse</u> <span class="drop-sub">e.g. an AI recap. Claude cross-checks it against the transcript</span></div>
+          <ul class="file-list" id="notesList"></ul>
+        </div>
       </div>
 
       <div class="mode-audio">
