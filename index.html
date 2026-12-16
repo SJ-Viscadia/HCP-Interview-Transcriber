@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HCP Interview Transcriber</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎙️</text></svg>" />
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1b1f24; --muted: #5f6b7a; --line: #e2e6eb;
+    --accent: #1f3864; --accent-2: #2f5597; --ok: #1e7f4f; --warn: #9a6700; --err: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: var(--ink); }
+  header { background: var(--accent); color: #fff; padding: 22px 0; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+  header h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+  header p { margin: 4px 0 0; opacity: .85; font-size: 14px; }
+  main { padding: 24px 0 60px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .card h2 { margin: 0 0 12px; font-size: 15px; font-weight: 650; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; color: var(--ink); }
+  label:first-of-type { margin-top: 0; }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  input[type=file], select, textarea { width: 100%; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; background: #fff; color: var(--ink); }
+  textarea { resize: vertical; min-height: 84px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer; background: var(--accent); color: #fff; }
+  button:hover:not(:disabled) { background: var(--accent-2); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); padding: 6px 12px; font-size: 13px; }
+  .badge { font-size: 12px; padding: 3px 8px; border-radius: 99px; background: #eef2f7; color: var(--muted); }
+  .badge.ok { background: #e6f4ec; color: var(--ok); }
+  .badge.warn { background: #fff4dc; color: var(--warn); }
+  #status { margin-top: 16px; display: none; }
+  .bar { height: 8px; background: #eef2f7; border-radius: 99px; overflow: hidden; margin: 8px 0 4px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent-2); transition: width .3s; }
+  .statusline { font-size: 13.5px; color: var(--muted); }
+  .err { color: var(--err); font-size: 14px; margin-top: 8px; white-space: pre-wrap; }
+  .result { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+  .result:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+  .result h3 { margin: 0 0 8px; font-size: 15px; }
+  a.dl { display: inline-block; text-decoration: none; background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 14px; margin-right: 8px; margin-bottom: 6px; }
+  a.dl.alt { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; font-size: 13.5px; color: var(--accent); }
+  .preview { max-height: 260px; overflow: auto; font-size: 13.5px; background: #fafbfc; border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-top: 8px; }
+  .preview code { color: var(--muted); margin-right: 6px; }
+  pre { white-space: pre-wrap; background: #fafbfc; border: 1px solid var(--line); border-radius: 8px; padding: 12px; font-size: 13px; margin: 8px 0 0; }
+  #resultsCard, #nextCard { display: none; margin-top: 16px; }
+  ol.steps { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 13.5px; }
+  footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 20px; }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>🎙️ HCP Interview Transcriber</h1>
+  <p>Whisper runs inside your browser, so the audio is never uploaded anywhere. You get an Excel transcript and a Claude package to analyse in Claude.</p>
+</div></header>
+
+<main class="wrap">
+  <div class="grid">
+    <section class="card">
+      <h2>1. Files</h2>
+      <label for="audio">Interview audio (one or more)</label>
+      <input id="audio" type="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm,.mp4" multiple />
+      <label for="dg">Discussion guide (.docx / .pdf / .txt)</label>
+      <input id="dg" type="file" accept=".docx,.pdf,.txt,.md" />
+      <label for="model">Whisper model</label>
+      <select id="model">
+        <option value="onnx-community/whisper-small.en">small.en: good accuracy (recommended)</option>
+        <option value="onnx-community/whisper-base.en">base.en: fastest, rough draft</option>
+        <option value="onnx-community/whisper-large-v3-turbo">large-v3-turbo: best accuracy, needs a good GPU</option>
+      </select>
+      <div class="hint">The first run downloads the model once (about 150–800 MB) and your browser keeps it. Use Chrome or Edge on a laptop or desktop.</div>
+    </section>
+
+    <section class="card">
+      <h2>2. Context (optional)</h2>
+      <label for="context">Study context</label>
+      <textarea id="context" placeholder="Client / product / indication / objectives, e.g.&#10;Helsinn, R/M NPC, US oncologists. Loqtorzi vs penpulimab (Product X) and PD-1 biosimilars."></textarea>
+      <label for="terms">Key terms (correct spellings)</label>
+      <textarea id="terms" placeholder="e.g. toripalimab, Loqtorzi, Keytruda, Opdivo, nivolumab, pembrolizumab, cisplatin, carboplatin, NPC"></textarea>
+      <div class="hint">Key terms go into the Claude package so Claude can fix misheard drug names.</div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px">
+    <div class="row" style="margin-top:0">
+      <button id="go" disabled>▶ Transcribe</button>
+      <span id="device" class="badge">Checking your browser…</span>
+    </div>
+    <div id="status">
+      <div class="statusline" id="stepLabel"></div>
+      <div class="bar"><div id="barFill"></div></div>
+      <div class="statusline" id="detail"></div>
+      <div class="err" id="error"></div>
+    </div>
+  </section>
+
+  <section class="card" id="resultsCard">
+    <h2>Results</h2>
+    <div id="results"></div>
+  </section>
+
+  <section class="card" id="nextCard">
+    <h2>Next: get the analysis from Claude</h2>
+    <ol class="steps">
+      <li>Open a new chat on claude.ai.</li>
+      <li>Attach the <b>Claude package (.md)</b> file.</li>
+      <li>Paste this prompt and send:</li>
+    </ol>
+    <pre id="shortPrompt"></pre>
+    <div class="row"><button class="ghost" id="copyPrompt">Copy prompt</button><span id="copied" class="badge ok" style="display:none">Copied</span></div>
+    <details><summary>Full analysis prompt (already inside the package file)</summary><pre id="fullPrompt"></pre></details>
+  </section>
+</main>
+<footer>Keep this tab open while it runs. A 45-minute interview takes roughly 5–15 min with a GPU, longer without.</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.13.1/mammoth.browser.min.js"></script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,186 @@
+import { ts, paragraphs, planBlocks, cleanSegments, buildPackage, buildExcel, PROMPT, SHORT_CHAT_PROMPT } from "./lib.js";
+
+const $ = (id) => document.getElementById(id);
+const SR = 16000;
+let running = false;
+
+$("shortPrompt").textContent = SHORT_CHAT_PROMPT;
+$("fullPrompt").textContent = PROMPT;
+$("copyPrompt").onclick = async () => {
+  await navigator.clipboard.writeText(SHORT_CHAT_PROMPT);
+  $("copied").style.display = "inline-block";
+  setTimeout(() => ($("copied").style.display = "none"), 1500);
+};
+
+// ---------- browser capability badge
+(async () => {
+  let gpu = false;
+  try { gpu = !!(navigator.gpu && (await navigator.gpu.requestAdapter())); } catch {}
+  const b = $("device");
+  b.textContent = gpu ? "GPU acceleration available (WebGPU)" : "No WebGPU: runs on CPU (slower)";
+  b.className = "badge " + (gpu ? "ok" : "warn");
+})();
+
+$("audio").onchange = () => ($("go").disabled = !$("audio").files.length || running);
+
+// ---------- worker plumbing
+const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+let pending = new Map(), nextId = 1, loadWaiter = null;
+const downloads = {};
+worker.onmessage = (e) => {
+  const m = e.data;
+  if (m.type === "download") {
+    downloads[m.file] = m;
+    const loaded = Object.values(downloads).reduce((a, d) => a + d.loaded, 0);
+    const total = Object.values(downloads).reduce((a, d) => a + d.total, 0);
+    setProgress(loaded / total, `Downloading model (first time only): ${(loaded / 1e6).toFixed(0)} / ${(total / 1e6).toFixed(0)} MB`);
+  } else if (m.type === "loaded") {
+    loadWaiter?.resolve(m);
+  } else if (m.type === "result") {
+    pending.get(m.id)?.resolve(m);
+    pending.delete(m.id);
+  } else if (m.type === "error") {
+    if (m.id && pending.has(m.id)) { pending.get(m.id).reject(new Error(m.message)); pending.delete(m.id); }
+    else loadWaiter?.reject(new Error(m.message));
+  }
+};
+const loadModel = (model) => new Promise((resolve, reject) => {
+  loadWaiter = { resolve, reject };
+  worker.postMessage({ type: "load", model });
+});
+const transcribeBlock = (audio) => new Promise((resolve, reject) => {
+  const id = nextId++;
+  pending.set(id, { resolve, reject });
+  worker.postMessage({ type: "transcribe", id, audio }, [audio.buffer]);
+});
+
+// ---------- UI helpers
+function setProgress(frac, detail) {
+  $("barFill").style.width = `${Math.round(Math.min(Math.max(frac, 0), 1) * 100)}%`;
+  if (detail !== undefined) $("detail").textContent = detail;
+}
+const step = (t) => ($("stepLabel").textContent = t);
+
+// ---------- file readers
+async function readDG(file) {
+  if (!file) return "";
+  const name = file.name.toLowerCase();
+  const buf = await file.arrayBuffer();
+  if (name.endsWith(".docx")) {
+    const r = await window.mammoth.extractRawText({ arrayBuffer: buf });
+    return r.value.replace(/\n{3,}/g, "\n\n");
+  }
+  if (name.endsWith(".pdf")) {
+    const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+    const doc = await pdfjs.getDocument({ data: buf }).promise;
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const c = await (await doc.getPage(i)).getTextContent();
+      pages.push(c.items.map((x) => x.str + (x.hasEOL ? "\n" : " ")).join(""));
+    }
+    return pages.join("\n");
+  }
+  return new TextDecoder().decode(buf);
+}
+
+async function decodeAudio(file) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SR });
+  try {
+    const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+    if (buf.numberOfChannels === 1) return buf.getChannelData(0).slice();
+    const a = buf.getChannelData(0), b = buf.getChannelData(1);
+    const out = new Float32Array(a.length);
+    for (let i = 0; i < a.length; i++) out[i] = (a[i] + b[i]) / 2;
+    return out;
+  } catch (e) {
+    throw new Error(`Could not read "${file.name}". The file may be incomplete or in an unsupported format. Try converting it to .mp3 or .wav. (${e.message || e})`);
+  } finally {
+    ctx.close();
+  }
+}
+
+function download(name, blob, alt) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.className = "dl" + (alt ? " alt" : "");
+  a.textContent = alt ? "⬇ Claude package (.md)" : "⬇ Excel transcript";
+  return a;
+}
+
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+// ---------- main
+$("go").onclick = async () => {
+  const files = [...$("audio").files];
+  if (!files.length) return;
+  running = true;
+  $("go").disabled = true;
+  $("status").style.display = "block";
+  $("error").textContent = "";
+  const guard = (e) => { e.preventDefault(); e.returnValue = ""; };
+  window.addEventListener("beforeunload", guard);
+  let wake = null;
+  try { wake = await navigator.wakeLock?.request("screen"); } catch {}
+
+  try {
+    const model = $("model").value;
+    const modelShort = model.split("/").pop().replace("whisper-", "");
+    step("Reading discussion guide…");
+    const dgText = await readDG($("dg").files[0]);
+
+    step("Loading Whisper model…");
+    setProgress(0, "");
+    const { device } = await loadModel(model);
+
+    for (const [fi, file] of files.entries()) {
+      const label = files.length > 1 ? ` (${fi + 1}/${files.length})` : "";
+      step(`Decoding audio${label}: ${file.name}`);
+      setProgress(0, "");
+      const audio = await decodeAudio(file);
+      const duration = audio.length / SR;
+      const blocks = planBlocks(audio, SR);
+      const segments = [];
+      const t0 = performance.now();
+      step(`Transcribing${label}: ${file.name} on ${device === "webgpu" ? "GPU" : "CPU"}`);
+      for (const [bi, [s, e]] of blocks.entries()) {
+        const res = await transcribeBlock(audio.slice(s, e));
+        segments.push(...cleanSegments(res.chunks, s / SR, e / SR));
+        const done = e / SR, el = (performance.now() - t0) / 1000;
+        const eta = (el / done) * (duration - done);
+        setProgress(done / duration, `Transcribed ${ts(done)} of ${ts(duration)} · about ${Math.ceil(eta / 60)} min left`);
+      }
+
+      const stem = file.name.replace(/\.[^.]+$/, "");
+      const meta = { file: file.name, respondent: stem.replace(/^[0-9a-f]{8}-/, "").replace(/_/g, " "), duration, model: modelShort, device };
+      const xlsx = await buildExcel(window.ExcelJS, meta, segments);
+      const pkg = buildPackage(meta, segments, dgText, $("context").value, $("terms").value);
+
+      const div = document.createElement("div");
+      div.className = "result";
+      div.innerHTML = `<h3>✅ ${esc(file.name)} <span class="badge">${ts(duration)} · ${segments.length} segments</span></h3>`;
+      div.append(
+        download(`${stem} - Transcript.xlsx`, new Blob([xlsx], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })),
+        download(`${stem} - Claude package.md`, new Blob([pkg], { type: "text/markdown" }), true),
+      );
+      const det = document.createElement("details");
+      det.innerHTML = `<summary>Preview transcript</summary><div class="preview">${paragraphs(segments).slice(0, 40)
+        .map((p) => `<p><code>${ts(p.start)}</code>${esc(p.text)}</p>`).join("")}</div>`;
+      div.append(det);
+      $("results").append(div);
+      $("resultsCard").style.display = "block";
+      $("nextCard").style.display = "block";
+    }
+    step("Done ✔");
+    setProgress(1, "All files transcribed. Download the files below.");
+  } catch (err) {
+    console.error(err);
+    $("error").textContent = "Error: " + (err.message || err);
+  } finally {
+    running = false;
+    $("go").disabled = !$("audio").files.length;
+    window.removeEventListener("beforeunload", guard);
+    wake?.release?.();
+  }
+};
