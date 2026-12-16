@@ -25,20 +25,21 @@ export function paragraphs(segments) {
   return out;
 }
 
-/** Split audio into ~blockSec blocks, cutting at the quietest point near each boundary. */
-export function planBlocks(audio, sr = 16000, blockSec = 120, searchSec = 8) {
+/** Split audio into <=30 s blocks (one Whisper window each), cutting at the quietest point near each boundary.
+ *  No overlap between blocks, so no text is duplicated when blocks are joined. */
+export function planBlocks(audio, sr = 16000, blockSec = 26, searchSec = 3.5) {
   const blocks = [];
   const win = Math.floor(0.3 * sr);
   let start = 0;
   while (start < audio.length) {
     let target = start + blockSec * sr;
-    if (target >= audio.length - 20 * sr) {
+    if (start + 29.5 * sr >= audio.length) {
       blocks.push([start, audio.length]);
       break;
     }
     let best = target, bestE = Infinity;
-    const lo = Math.max(start + 30 * sr, target - searchSec * sr);
-    const hi = Math.min(audio.length - win, target + searchSec * sr);
+    const lo = Math.max(start + 15 * sr, target - searchSec * sr);
+    const hi = Math.min(audio.length - win, start + Math.floor(29.5 * sr) - win);
     for (let i = lo; i < hi; i += Math.floor(win / 2)) {
       let e = 0;
       for (let j = i; j < i + win; j += 8) e += audio[j] * audio[j];
@@ -50,10 +51,26 @@ export function planBlocks(audio, sr = 16000, blockSec = 120, searchSec = 8) {
   return blocks;
 }
 
+/** Collapse Whisper repetition loops: the same sentence 3+ times in a row is kept once. */
+export function collapseRepeats(text) {
+  const parts = text.match(/[^.!?]+[.!?]*\s*/g) || [text];
+  const out = [];
+  let run = 0;
+  for (const p of parts) {
+    const k = p.trim().toLowerCase();
+    const prev = out.length ? out[out.length - 1].trim().toLowerCase() : null;
+    if (k && k === prev) { run++; if (run >= 1) { out._dup = (out._dup || 0) + 1; continue; } }
+    else run = 0;
+    out.push(p);
+  }
+  // only drop repeats when a sentence occurred 3+ times in a row; otherwise keep original
+  return out._dup >= 2 ? out.join("").trim() : text.trim();
+}
+
 export function cleanSegments(chunks, offset, blockEnd) {
   const segs = [];
   chunks.forEach((c, i) => {
-    const text = c.text.trim();
+    const text = collapseRepeats(c.text);
     if (!text) return;
     const start = offset + (c.start ?? 0);
     const next = chunks[i + 1];

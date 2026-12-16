@@ -90,19 +90,17 @@ def transcribe(audio_path, model_name="small.en", key_terms="", progress=None):
 def read_document(name: str, data: bytes) -> str:
     ext = Path(name).suffix.lower()
     if ext == ".docx":
+        # Walk every paragraph in body order, including text inside tables, content
+        # controls and tracked insertions (python-docx's .paragraphs/.text skip these).
         import docx
-        d = docx.Document(io.BytesIO(data))
-        lines = [p.text for p in d.paragraphs]
-        for t in d.tables:
-            for row in t.rows:
-                cells = []
-                for c in row.cells:
-                    txt = c.text.strip()
-                    if txt and (not cells or cells[-1] != txt):
-                        cells.append(txt)
-                if cells:
-                    lines.append(" | ".join(cells))
-        return "\n".join(l for l in lines if l.strip())
+        from docx.oxml.ns import qn
+        body = docx.Document(io.BytesIO(data)).element.body
+        lines = []
+        for p in body.iter(qn("w:p")):
+            txt = "".join(t.text or "" for t in p.iter(qn("w:t"))).strip()
+            if txt:
+                lines.append(txt)
+        return "\n".join(lines)
     if ext == ".pdf":
         from pypdf import PdfReader
         r = PdfReader(io.BytesIO(data))
@@ -187,6 +185,7 @@ Your task: analyse the interview against the discussion guide and give me a down
 6. "Notable Quotes": the 10-15 most report-ready verbatims. Columns: Quote | Timestamp | Topic | Why it matters.
 7. "Speaker-labelled Transcript": the full transcript split into turns. Columns: Timestamp | Speaker (Interviewer / Respondent) | Text (with corrected terms).
 8. "Transcription Corrections": Timestamp | As transcribed | Corrected to | Confidence.
+9. "QC Flags": moderator leading questions or numbers suggested by the moderator (check against the DG's moderator instructions), respondent contradictions, ambiguous figures, and DG coverage gaps. Columns: Type | Timestamp | Observation | Handling.
 
 Rules:
 - Use only what is in the transcript. Never invent facts, numbers or quotes. Verbatims must be the respondent's actual words, not the interviewer's.

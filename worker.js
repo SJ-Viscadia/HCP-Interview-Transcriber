@@ -51,11 +51,8 @@ self.onmessage = async (e) => {
       const info = await load(msg.model);
       self.postMessage({ type: "loaded", ...info });
     } else if (msg.type === "transcribe") {
-      const out = await asr(msg.audio, {
-        chunk_length_s: 30,
-        stride_length_s: 5,
-        return_timestamps: true,
-      });
+      // Each block is <=30 s (one Whisper window), so no chunk/stride merging is needed.
+      const out = await asr(msg.audio, { return_timestamps: true });
       const chunks = (out.chunks || []).map((c) => ({
         start: c.timestamp?.[0] ?? 0,
         end: c.timestamp?.[1] ?? null,
