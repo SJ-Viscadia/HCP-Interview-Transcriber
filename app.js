@@ -1,4 +1,4 @@
-import { ts, paragraphs, planBlocks, cleanSegments, tidySegments, speechProfile, speechSeconds, wordCount, buildPackage, buildExcel, PROMPT, SHORT_CHAT_PROMPT } from "./lib.js";
+import { ts, paragraphs, planBlocks, buildSpeechWindows, windowSegments, tidySegments, wordCount, buildPackage, buildExcel, PROMPT, SHORT_CHAT_PROMPT } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const SR = 16000;
@@ -100,6 +100,30 @@ async function decodeAudio(file) {
   }
 }
 
+// ---------- voice activity detection (Silero VAD, ~2 MB, runs in the browser)
+const ORT_DIST = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
+const VAD_DIST = "https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/";
+async function detectSpeech(audio, onProgress) {
+  try {
+    if (!window.vad?.NonRealTimeVAD) throw new Error("VAD library not loaded");
+    const v = await window.vad.NonRealTimeVAD.new({
+      modelURL: VAD_DIST + "silero_vad_legacy.onnx",
+      ortConfig: (ort) => { ort.env.wasm.wasmPaths = ORT_DIST; },
+      positiveSpeechThreshold: 0.4, negativeSpeechThreshold: 0.3,
+      preSpeechPadMs: 300, redemptionMs: 600, minSpeechMs: 250,
+    });
+    const ranges = [];
+    for await (const { start, end } of v.run(audio, SR)) {
+      ranges.push([start / 1000, end / 1000]);
+      onProgress?.(end / 1000);
+    }
+    return ranges;
+  } catch (e) {
+    console.warn("Voice detection unavailable, transcribing the full audio instead:", e);
+    return null;
+  }
+}
+
 function download(name, blob, alt) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -140,30 +164,32 @@ $("go").onclick = async () => {
       setProgress(0, "");
       const audio = await decodeAudio(file);
       const duration = audio.length / SR;
-      const blocks = planBlocks(audio, SR);
-      const profile = speechProfile(audio, SR);
+      step(`Finding speech${label}: ${file.name}`);
+      const ranges = await detectSpeech(audio, (t) => setProgress(t / duration, `Scanned ${ts(t)} of ${ts(duration)}`));
+      const windows = ranges
+        ? buildSpeechWindows(audio, SR, ranges)
+        : planBlocks(audio, SR).map(([s, e]) => ({ audio: audio.slice(s, e), map: [{ off: 0, orig: s / SR, len: (e - s) / SR }], start: s / SR, end: e / SR, speech: (e - s) / SR }));
+      const speechMin = windows.reduce((t, w) => t + w.speech, 0) / 60;
       let segments = [];
       let retried = 0;
-      const rates = []; // words per second of detected speech, per block (normal speech ~3.5-6)
+      const rates = []; // words per second of speech, per window (normal speech ~2.5-4)
       const t0 = performance.now();
-      step(`Transcribing${label}: ${file.name} on ${device === "webgpu" ? "GPU" : "CPU"}`);
-      for (const [bi, [s, e]] of blocks.entries()) {
-        const res = await transcribeBlock(audio.slice(s, e));
-        let segs = cleanSegments(res.chunks, s / SR, e / SR);
-        // Whisper sometimes stops early or invents a short line and skips real speech.
-        // If there is far too little text for the speech in this block, re-run it without
-        // timestamps and keep whichever result has more words.
-        const speech = speechSeconds(profile, s, e);
+      step(`Transcribing${label}: ${file.name} on ${device === "webgpu" ? "GPU" : "CPU"}` + (ranges ? ` · ${speechMin.toFixed(0)} min of speech found` : ""));
+      for (const win of windows) {
+        const res = await transcribeBlock(win.audio.slice());
+        let segs = windowSegments(res.chunks, win);
+        // Safety net: if Whisper returned far too little text for the speech in this window,
+        // re-run it without timestamps and keep whichever result has more words.
         const sorted = [...rates].sort((x, y) => x - y);
-        const typical = sorted.length >= 5 ? sorted[Math.floor(sorted.length / 2)] : 3.5;
-        if (speech > 4 && wordCount(segs) < 0.6 * typical * speech) {
-          const alt = await transcribeBlock(audio.slice(s, e), false);
-          const altSegs = cleanSegments([{ start: 0, end: (e - s) / SR, text: alt.text || "" }], s / SR, e / SR);
+        const typical = sorted.length >= 5 ? sorted[Math.floor(sorted.length / 2)] : 2.5;
+        if (win.speech > 4 && wordCount(segs) < 0.6 * typical * win.speech) {
+          const alt = await transcribeBlock(win.audio.slice(), false);
+          const altSegs = windowSegments([{ start: 0, end: null, text: alt.text || "" }], win);
           if (wordCount(altSegs) > 1.3 * wordCount(segs)) { segs = altSegs; retried++; }
         }
-        if (speech > 4) rates.push(wordCount(segs) / speech);
+        if (win.speech > 4) rates.push(wordCount(segs) / win.speech);
         segments.push(...segs);
-        const done = e / SR, el = (performance.now() - t0) / 1000;
+        const done = win.end, el = (performance.now() - t0) / 1000;
         const eta = (el / done) * (duration - done);
         setProgress(done / duration, `Transcribed ${ts(done)} of ${ts(duration)} · about ${Math.ceil(eta / 60)} min left`);
       }

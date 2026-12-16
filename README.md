@@ -7,7 +7,7 @@ Two versions:
 | | Web (this folder) | Desktop (`desktop/`) |
 |---|---|---|
 | Runs | In the browser, deployed on Vercel | On your PC (Python + Streamlit) |
-| Whisper | Transformers.js (WebGPU / WASM) | faster-whisper (CPU) |
+| Whisper | Transformers.js (WebGPU / WASM) + Silero VAD | faster-whisper (CPU) + Silero VAD |
 | Audio leaves the computer? | No | No |
 | Cost | Free | Free |
 

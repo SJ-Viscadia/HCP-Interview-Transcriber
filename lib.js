@@ -102,6 +102,81 @@ export function tidySegments(segs) {
   return out;
 }
 
+/**
+ * Turn VAD speech ranges (seconds) into Whisper windows of <=maxSec of speech only.
+ * Silences between ranges are removed (replaced by a short gap), which is what stops
+ * Whisper inventing "Okay. Okay." or "You" in quiet stretches. Each window keeps a map
+ * from its own time back to the original recording time.
+ */
+export function buildSpeechWindows(audio, sr, ranges, { maxSec = 28, pad = 0.2, joinGap = 0.3, mergeGap = 0.3 } = {}) {
+  const dur = audio.length / sr;
+  // pad, clamp, merge close ranges
+  const merged = [];
+  for (const [s0, e0] of ranges) {
+    const s = Math.max(0, s0 - pad), e = Math.min(dur, e0 + pad);
+    const last = merged[merged.length - 1];
+    if (last && s - last[1] < mergeGap) last[1] = Math.max(last[1], e);
+    else merged.push([s, e]);
+  }
+  // split ranges longer than maxSec at their quietest points
+  const pieces = [];
+  for (const [s, e] of merged) {
+    if (e - s <= maxSec) { pieces.push([s, e]); continue; }
+    const a0 = Math.floor(s * sr), sub = audio.subarray(a0, Math.floor(e * sr));
+    for (const [bs, be] of planBlocks(sub, sr)) pieces.push([(a0 + bs) / sr, (a0 + be) / sr]);
+  }
+  // pack pieces into windows
+  const windows = [];
+  let cur = [], curLen = 0;
+  const flush = () => {
+    if (!cur.length) return;
+    const total = Math.round((curLen) * sr);
+    const buf = new Float32Array(total);
+    const map = [];
+    let off = 0;
+    cur.forEach(([s, e], i) => {
+      if (i) off += joinGap;
+      const a = audio.subarray(Math.floor(s * sr), Math.floor(e * sr));
+      buf.set(a.subarray(0, Math.max(0, Math.min(a.length, total - Math.round(off * sr)))), Math.round(off * sr));
+      map.push({ off, orig: s, len: e - s });
+      off += e - s;
+    });
+    windows.push({ audio: buf, map, start: cur[0][0], end: cur[cur.length - 1][1], speech: cur.reduce((t, [s, e]) => t + e - s, 0) });
+    cur = []; curLen = 0;
+  };
+  for (const p of pieces) {
+    const len = p[1] - p[0], add = (cur.length ? joinGap : 0) + len;
+    if (cur.length && curLen + add > maxSec) flush();
+    curLen += (cur.length ? joinGap : 0) + len;
+    cur.push(p);
+  }
+  flush();
+  return windows;
+}
+
+/** Map a time inside a speech window back to the original recording time. */
+export function mapTime(map, t) {
+  let m = map[0];
+  for (const x of map) { if (x.off <= t + 1e-6) m = x; else break; }
+  return m.orig + Math.min(Math.max(t - m.off, 0), m.len);
+}
+
+/** Whisper chunks from one speech window -> segments on the original timeline. */
+export function windowSegments(chunks, win) {
+  const winLen = win.map.at(-1).off + win.map.at(-1).len;
+  const segs = [];
+  chunks.forEach((c, i) => {
+    const text = collapseRepeats(c.text);
+    if (!text) return;
+    const s = c.start ?? 0;
+    const next = chunks[i + 1];
+    const e = c.end != null ? c.end : next?.start != null ? next.start : winLen;
+    const start = mapTime(win.map, s);
+    segs.push({ start, end: Math.max(mapTime(win.map, e), start), text });
+  });
+  return segs;
+}
+
 export function cleanSegments(chunks, offset, blockEnd) {
   const segs = [];
   chunks.forEach((c, i) => {

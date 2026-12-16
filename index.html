@@ -57,7 +57,7 @@
 <body>
 <header><div class="wrap">
   <h1>🎙️ HCP Interview Transcriber</h1>
-  <p>Whisper runs inside your browser, so the audio is never uploaded anywhere. You get an Excel transcript and a Claude package to analyse in Claude.</p>
+  <p>Voice detection (Silero VAD) and Whisper run inside your browser, so the audio is never uploaded anywhere. You get an Excel transcript and a Claude package to analyse in Claude.</p>
 </div></header>
 
 <main class="wrap">
@@ -121,6 +121,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.13.1/mammoth.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/bundle.min.js"></script>
 <script type="module" src="./app.js"></script>
 </body>
 </html>
