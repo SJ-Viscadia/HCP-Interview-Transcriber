@@ -17,7 +17,8 @@ $("copyPrompt").onclick = async () => {
   let gpu = false;
   try { gpu = !!(navigator.gpu && (await navigator.gpu.requestAdapter())); } catch {}
   const b = $("device");
-  b.textContent = gpu ? "GPU acceleration available (WebGPU)" : "No WebGPU: runs on CPU (slower)";
+  b.textContent = gpu ? "GPU ready" : "CPU mode · slower";
+  b.title = gpu ? "WebGPU available: Whisper runs on your graphics card." : "No WebGPU in this browser: Whisper runs on the CPU. Chrome or Edge on a laptop with a GPU is much faster.";
   b.className = "badge " + (gpu ? "ok" : "warn");
 })();
 
@@ -144,7 +145,7 @@ function download(name, blob, alt) {
   return a;
 }
 
-const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
 
 // ---------- main
 $("go").onclick = async () => {
@@ -314,11 +315,14 @@ async function runTranscriptMode() {
       }
       const words = (parsed.turns ? parsed.turns.map((t) => t.text).join(" ") : parsed.text).split(/\s+/).filter(Boolean).length;
       const speakers = parsed.turns ? [...new Set(parsed.turns.map((t) => t.speaker).filter(Boolean))] : [];
-      const flags = `<span class="badge ok">transcript</span><span class="badge">${words.toLocaleString()} words</span>` +
+      const tip = [
+        speakers.length ? `Speakers: ${speakers.join(", ")}` : parsed.hasSpeakers ? "Speaker labels found" : "No speaker labels",
+        parsed.hasTimes ? "timestamps kept" : "no timestamps",
+        notes ? `summary added: ${notes.file}` : "",
+      ].filter(Boolean).join(" · ");
+      const flags = `<span class="badge ok">Transcript</span><span class="badge">${words.toLocaleString()} words</span>` +
         (parsed.turns ? `<span class="badge">${parsed.turns.length} turns</span>` : "") +
-        `<span class="badge">${speakers.length ? "speakers: " + esc(speakers.slice(0, 3).join(", ")) : parsed.hasSpeakers ? "speakers ✓" : "no speaker labels"}</span>` +
-        `<span class="badge">${parsed.hasTimes ? "timestamps ✓" : "no timestamps"}</span>` +
-        (notes ? `<span class="badge">+ summary: ${esc(notes.file)}</span>` : "");
+        `<button class="info info-inline" type="button" aria-label="File details" data-tip="${esc(tip)}"><i>i</i></button>`;
       const preview = parsed.turns
         ? parsed.turns.slice(0, 30).map((t) => `<p><code>${ts(t.start)}</code>${t.speaker ? `<b>${esc(t.speaker)}:</b> ` : ""}${esc(t.text)}</p>`).join("")
         : parsed.text.split(/\n+/).slice(0, 30).map((l) => `<p>${esc(l)}</p>`).join("");
